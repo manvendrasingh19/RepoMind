@@ -13,14 +13,35 @@ class Settings(BaseSettings):
     debug: bool = True
 
     frontend_url: str = "http://localhost:5173"
+    backend_url: str = "http://localhost:8000"
     api_v1_prefix: str = "/api/v1"
 
     mongodb_uri: str = "mongodb://localhost:27018"
     mongodb_database: str = "repomind"
 
+    # Repository indexing workspace
+    repository_workspace_dir: Path = Path.home() / "repomind-workspaces"
+
     redis_url: str = "redis://localhost:6381/0"
     qdrant_url: str = "http://localhost:6333"
     qdrant_collection: str = "repository_code_embeddings"
+
+    # GitHub OAuth
+    github_client_id: str = ""
+    github_client_secret: str = ""
+    github_webhook_secret: str = ""
+    github_callback_url: str = (
+        "http://localhost:8000/api/v1/auth/github/callback"
+    )
+    oauth_state_ttl_seconds: int = 600
+
+    # Token encryption
+    token_encryption_key: str = ""
+
+    # Authentication sessions
+    session_ttl_seconds: int = 604800
+    session_cookie_name: str = "repomind_session"
+    cookie_secure: bool = False
 
     model_config = SettingsConfigDict(
         env_file=PROJECT_ROOT / ".env",

@@ -15,6 +15,14 @@ async def initialize_indexes(database: AsyncDatabase) -> None:
             ),
         ],
 
+        "github_credentials": [
+            IndexModel(
+                [("user_id", ASCENDING)],
+                unique=True,
+                name="idx_github_credentials_user_unique",
+            ),
+        ],
+
         "repositories": [
             IndexModel(
                 [
