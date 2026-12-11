@@ -45,8 +45,23 @@ class RepositoryCloneService:
                 "GitHub account is not connected."
             )
 
+        workspace = (
+            self.git.workspace
+            / str(repository.id)
+            / "source"
+        )
+
+        if workspace.exists() or workspace.is_symlink():
+            return await self.git.synchronize_repository(
+                repository_id=repository.id,
+                repository_url=repository.html_url,
+                access_token=access_token,
+                branch=repository.default_branch,
+            )
+
         return await self.git.clone_repository(
             repository_id=repository.id,
             repository_url=repository.html_url,
             access_token=access_token,
+            branch=repository.default_branch,
         )

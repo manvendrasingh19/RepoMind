@@ -36,6 +36,7 @@ class RepositoryModel(BaseModel):
     html_url: str
 
     indexed_commit_sha: str | None = None
+    active_scan_id: PyObjectId | None = None
     indexing_status: IndexingStatus = IndexingStatus.PENDING
 
     created_at: datetime = Field(

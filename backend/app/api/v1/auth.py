@@ -2,7 +2,7 @@
 import secrets
 
 from fastapi import APIRouter, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.core.config import settings
 from app.repositories.user_repository import UserRepository
@@ -186,9 +186,9 @@ async def logout(request: Request):
         session_service = SessionService(request.app.state.redis)
         await session_service.delete_session(session_token)
 
-    response = RedirectResponse(
-        url=f"{settings.frontend_url}/",
-        status_code=303,
+    response = JSONResponse(
+        content={"message": "Logged out successfully."},
+        status_code=200,
     )
 
     response.delete_cookie(

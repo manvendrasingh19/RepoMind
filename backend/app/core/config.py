@@ -2,6 +2,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -21,6 +22,16 @@ class Settings(BaseSettings):
 
     # Repository indexing workspace
     repository_workspace_dir: Path = Path.home() / "repomind-workspaces"
+
+    # Repository scanner limits
+    repository_max_file_size_bytes: int = Field(
+        default=2_000_000,
+        ge=1,
+    )
+    repository_max_tracked_files: int = Field(
+        default=50_000,
+        ge=1,
+    )
 
     redis_url: str = "redis://localhost:6381/0"
     qdrant_url: str = "http://localhost:6333"

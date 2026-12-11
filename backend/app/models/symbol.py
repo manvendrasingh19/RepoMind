@@ -11,12 +11,15 @@ from app.models.common import PyObjectId
 class SymbolKind(StrEnum):
     FUNCTION = "function"
     CLASS = "class"
+    STRUCT = "struct"
     METHOD = "method"
     VARIABLE = "variable"
     CONSTANT = "constant"
     INTERFACE = "interface"
     ENUM = "enum"
     PROPERTY = "property"
+    TYPE_ALIAS = "type_alias"
+    MODULE = "module"
 
 
 class SymbolModel(BaseModel):

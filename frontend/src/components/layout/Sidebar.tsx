@@ -1,3 +1,4 @@
+import { useRepositories } from "../../hooks/useRepositories";
 
 import {
   LayoutDashboard,
@@ -13,13 +14,17 @@ import {
   PanelLeftClose,
 } from "lucide-react";
 
+export type WorkspacePage = "overview" | "architecture";
+
 interface SidebarProps {
   collapsed: boolean;
   onToggle: () => void;
+  activePage: WorkspacePage;
+  onNavigate: (page: WorkspacePage) => void;
 }
 
 const navigation = [
-  { label: "Overview", icon: LayoutDashboard, active: true },
+  { label: "Overview", icon: LayoutDashboard },
   { label: "Repositories", icon: FolderGit2 },
   { label: "Architecture", icon: Network },
   { label: "AI Assistant", icon: Bot },
@@ -30,7 +35,11 @@ const navigation = [
 export default function Sidebar({
   collapsed,
   onToggle,
+  activePage,
+  onNavigate,
 }: SidebarProps) {
+  const { data: repositories = [] } = useRepositories();
+
   return (
     <aside className={`sidebar ${collapsed ? "sidebar-collapsed" : ""}`}>
       <div className="sidebar-brand">
@@ -67,17 +76,33 @@ export default function Sidebar({
           {navigation.map((item) => {
             const Icon = item.icon;
 
+            const isActive =
+              (item.label === "Overview" && activePage === "overview") ||
+              (item.label === "Architecture" &&
+                activePage === "architecture");
+
             return (
               <button
                 key={item.label}
-                className={`nav-item ${item.active ? "active" : ""}`}
+                className={`nav-item ${isActive ? "active" : ""}`}
                 title={collapsed ? item.label : undefined}
                 type="button"
+                aria-current={isActive ? "page" : undefined}
+                onClick={() => {
+                  if (item.label === "Overview") {
+                    onNavigate("overview");
+                  }
+
+                  if (item.label === "Architecture") {
+                    onNavigate("architecture");
+                  }
+                }}
               >
                 <Icon size={19} />
                 {!collapsed && <span>{item.label}</span>}
+
                 {!collapsed && item.label === "Repositories" && (
-                  <span className="nav-count">0</span>
+                  <span className="nav-count">{repositories.length}</span>
                 )}
               </button>
             );

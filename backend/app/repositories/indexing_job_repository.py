@@ -96,16 +96,6 @@ class IndexingJobRepository:
         if document is None:
             return None
 
-        await self.repositories.update_one(
-            {"_id": document["repository_id"]},
-            {
-                "$set": {
-                    "indexing_status": "indexing",
-                    "updated_at": now,
-                }
-            },
-        )
-
         return IndexingJobModel.model_validate(document)
 
     async def get_by_id(
@@ -201,14 +191,16 @@ class IndexingJobRepository:
 
         return await self.get_by_id(job_id, user_id)
 
+
     async def update_status(
         self,
         job_id: ObjectId,
         user_id: ObjectId,
         status: JobStatus,
         error: str | None = None,
-        indexed_commit_sha: str | None = None,
     ) -> IndexingJobModel | None:
+        """Update an indexing job without modifying repository state."""
+
         status = JobStatus(status)
 
         job = await self.get_by_id(job_id, user_id)
@@ -241,6 +233,7 @@ class IndexingJobRepository:
             {
                 "_id": job_id,
                 "repository_id": job.repository_id,
+                "requested_by": user_id,
                 "status": current_status.value,
             },
             {"$set": updates},
@@ -248,37 +241,6 @@ class IndexingJobRepository:
 
         if result.modified_count == 0:
             return None
-
-        if status in (JobStatus.COMPLETED, JobStatus.FAILED):
-            repository_updates = {
-                "indexing_status": (
-                    "completed"
-                    if status == JobStatus.COMPLETED
-                    else "failed"
-                ),
-                "updated_at": now,
-            }
-
-            if status == JobStatus.COMPLETED and indexed_commit_sha:
-                repository_updates["indexed_commit_sha"] = (
-                    indexed_commit_sha
-                )
-
-            await self.repositories.update_one(
-                {"_id": job.repository_id},
-                {"$set": repository_updates},
-            )
-
-        elif status == JobStatus.RUNNING:
-            await self.repositories.update_one(
-                {"_id": job.repository_id},
-                {
-                    "$set": {
-                        "indexing_status": "indexing",
-                        "updated_at": now,
-                    }
-                },
-            )
 
         return await self.get_by_id(job_id, user_id)
 

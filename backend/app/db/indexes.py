@@ -50,6 +50,102 @@ async def initialize_indexes(database: AsyncDatabase) -> None:
             ),
         ],
 
+        "indexing_snapshots": [
+            IndexModel(
+                [
+                    ("repository_id", ASCENDING),
+                    ("created_at", DESCENDING),
+                ],
+                name="idx_snapshots_repository_created",
+            ),
+            IndexModel(
+                [
+                    ("repository_id", ASCENDING),
+                    ("status", ASCENDING),
+                ],
+                name="idx_snapshots_repository_status",
+            ),
+        ],
+
+        "indexed_file_versions": [
+            IndexModel(
+                [
+                    ("repository_id", ASCENDING),
+                    ("scan_id", ASCENDING),
+                    ("path", ASCENDING),
+                ],
+                unique=True,
+                name="idx_file_versions_scan_path_unique",
+            ),
+            IndexModel(
+                [
+                    ("repository_id", ASCENDING),
+                    ("scan_id", ASCENDING),
+                    ("parsing_status", ASCENDING),
+                ],
+                name="idx_file_versions_scan_status",
+            ),
+            IndexModel(
+                [
+                    ("repository_id", ASCENDING),
+                    ("scan_id", ASCENDING),
+                    ("language", ASCENDING),
+                ],
+                name="idx_file_versions_scan_language",
+            ),
+        ],
+
+        "symbol_versions": [
+            IndexModel(
+                [
+                    ("repository_id", ASCENDING),
+                    ("scan_id", ASCENDING),
+                    ("file_version_id", ASCENDING),
+                    ("qualified_name", ASCENDING),
+                    ("start_line", ASCENDING),
+                ],
+                unique=True,
+                name="idx_symbol_versions_file_name_line_unique",
+            ),
+            IndexModel(
+                [
+                    ("repository_id", ASCENDING),
+                    ("scan_id", ASCENDING),
+                    ("name", ASCENDING),
+                ],
+                name="idx_symbol_versions_scan_name",
+            ),
+        ],
+
+        "dependency_versions": [
+            IndexModel(
+                [
+                    ("repository_id", ASCENDING),
+                    ("scan_id", ASCENDING),
+                    ("source_symbol_version_id", ASCENDING),
+                    ("target_symbol_version_id", ASCENDING),
+                    ("relation", ASCENDING),
+                ],
+                unique=True,
+                name="idx_dependency_versions_relationship_unique",
+            ),
+            IndexModel(
+                [
+                    ("repository_id", ASCENDING),
+                    ("scan_id", ASCENDING),
+                    ("source_symbol_version_id", ASCENDING),
+                ],
+                name="idx_dependency_versions_source",
+            ),
+            IndexModel(
+                [
+                    ("repository_id", ASCENDING),
+                    ("scan_id", ASCENDING),
+                    ("target_symbol_version_id", ASCENDING),
+                ],
+                name="idx_dependency_versions_target",
+            ),
+        ],
         "symbols": [
             IndexModel(
                 [
