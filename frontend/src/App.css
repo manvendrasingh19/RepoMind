@@ -2552,3 +2552,186 @@
     gap: 10px;
   }
 }
+
+/* Hierarchical architecture overview */
+.architecture-file-node {
+  width: 260px;
+  min-height: 112px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 11px 13px;
+  border: 1px solid rgba(96, 165, 250, 0.25);
+  border-left: 3px solid #60a5fa;
+  border-radius: 10px;
+  background: linear-gradient(145deg, #1a1b2b, #151522);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  color: #e2e8f0;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.architecture-file-node-selected,
+.architecture-file-node-expanded {
+  border-color: #93c5fd;
+  box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.15);
+}
+
+.architecture-file-node-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #93c5fd;
+  font-size: 8px;
+  font-weight: 750;
+  letter-spacing: 0.8px;
+}
+
+.architecture-file-node > strong {
+  overflow: hidden;
+  color: #f1f5f9;
+  font-size: 12px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.architecture-file-node-path {
+  overflow: hidden;
+  color: #8190a5;
+  font-size: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.architecture-file-node-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 3px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+  color: #94a3b8;
+  font-size: 9px;
+}
+
+.architecture-file-expand {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: #93c5fd;
+  font-weight: 650;
+}
+
+.legend-file {
+  background: #60a5fa;
+}
+
+.architecture-file-symbol-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 340px;
+  overflow-y: auto;
+}
+
+.architecture-file-symbol {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 9px 10px;
+  border: 1px solid rgba(148, 163, 184, 0.12);
+  border-radius: 7px;
+  background: rgba(148, 163, 184, 0.035);
+  text-align: left;
+  cursor: pointer;
+}
+
+.architecture-file-symbol:hover {
+  border-color: rgba(167, 139, 250, 0.45);
+  background: rgba(124, 58, 237, 0.1);
+}
+
+.architecture-file-symbol span {
+  color: #a78bfa;
+  font-size: 8px;
+  text-transform: uppercase;
+}
+
+.architecture-file-symbol strong {
+  color: #e2e8f0;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.architecture-file-symbol small {
+  color: #8190a5;
+  font-size: 8px;
+}
+
+/* File-card dependency anchors */
+.architecture-file-node .architecture-edge-handle {
+  width: 7px;
+  height: 7px;
+  border: 0;
+  border-radius: 3px;
+  background: #9b8bd1;
+  opacity: 0;
+}
+
+.architecture-file-node:hover .architecture-edge-handle,
+.architecture-file-node-selected .architecture-edge-handle {
+  opacity: 0.65;
+}
+
+/* Directional handles for symbol-level dependency edges */
+.architecture-node .architecture-edge-handle {
+  width: 7px;
+  height: 7px;
+  border: 0;
+  border-radius: 3px;
+  background: #9b8bd1;
+  opacity: 0;
+}
+
+.architecture-node:hover .architecture-edge-handle,
+.architecture-node-selected .architecture-edge-handle {
+  opacity: 0.65;
+}
+
+/* Clickable architecture dependency navigation */
+button.architecture-related-item {
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 150ms ease,
+    background 150ms ease,
+    transform 150ms ease;
+}
+
+button.architecture-related-item:hover {
+  border-color: rgba(167, 139, 250, 0.48);
+  background: rgba(124, 58, 237, 0.12);
+  transform: translateX(2px);
+}
+
+button.architecture-related-item:focus-visible {
+  outline: 2px solid #a78bfa;
+  outline-offset: 2px;
+}
+
+.architecture-related-item strong {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.architecture-related-item strong svg {
+  flex-shrink: 0;
+  color: #a78bfa;
+}

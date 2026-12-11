@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import {
   Background,
@@ -28,6 +28,8 @@ import {
   Maximize2,
   X,
   FileCode2,
+  ChevronDown,
+  ChevronRight,
   ArrowDownToLine,
 } from "lucide-react";
 
@@ -40,7 +42,19 @@ import type {
   ArchitectureNodeData,
 } from "../types/architecture";
 
+
 type SymbolFlowNode = Node<ArchitectureNodeData, "symbol">;
+
+interface FileGroupData extends Record<string, unknown> {
+  label: string;
+  filePath: string;
+  language: string;
+  symbolCount: number;
+  expanded: boolean;
+}
+
+type FileGroupFlowNode = Node<FileGroupData, "fileGroup">;
+type ArchitectureFlowNode = SymbolFlowNode | FileGroupFlowNode;
 
 type RelationFilter =
   | "all"
@@ -49,6 +63,13 @@ type RelationFilter =
   | "inherits"
   | "implements"
   | "references";
+
+interface FileGroup {
+  filePath: string;
+  label: string;
+  language: string;
+  symbols: ArchitectureGraph["nodes"];
+}
 
 function getKindLabel(kind: string): string {
   return kind.replace("_", " ");
@@ -78,7 +99,14 @@ function SymbolNodeView({
         selected ? "architecture-node-selected" : ""
       }`}
     >
-      <Handle type="target" position={Position.Top} />
+      <Handle type="target" position={Position.Top} id="top-target" className="architecture-edge-handle" />
+      <Handle type="target" position={Position.Right} id="right-target" className="architecture-edge-handle" />
+      <Handle type="target" position={Position.Bottom} id="bottom-target" className="architecture-edge-handle" />
+      <Handle type="target" position={Position.Left} id="left-target" className="architecture-edge-handle" />
+      <Handle type="source" position={Position.Top} id="top-source" className="architecture-edge-handle" />
+      <Handle type="source" position={Position.Right} id="right-source" className="architecture-edge-handle" />
+      <Handle type="source" position={Position.Bottom} id="bottom-source" className="architecture-edge-handle" />
+      <Handle type="source" position={Position.Left} id="left-source" className="architecture-edge-handle" />
 
       <div className="architecture-node-kind">
         {getKindLabel(data.kind)}
@@ -95,82 +123,260 @@ function SymbolNodeView({
   );
 }
 
+function FileGroupNodeView({
+  data,
+  selected,
+}: NodeProps<FileGroupFlowNode>) {
+  return (
+    <div
+      className={`architecture-file-node ${
+        selected ? "architecture-file-node-selected" : ""
+      } ${data.expanded ? "architecture-file-node-expanded" : ""}`}
+    >
+      <Handle type="target" position={Position.Top} id="top-target" className="architecture-edge-handle" />
+      <Handle type="target" position={Position.Right} id="right-target" className="architecture-edge-handle" />
+      <Handle type="target" position={Position.Bottom} id="bottom-target" className="architecture-edge-handle" />
+      <Handle type="target" position={Position.Left} id="left-target" className="architecture-edge-handle" />
+      <Handle type="source" position={Position.Top} id="top-source" className="architecture-edge-handle" />
+      <Handle type="source" position={Position.Right} id="right-source" className="architecture-edge-handle" />
+      <Handle type="source" position={Position.Bottom} id="bottom-source" className="architecture-edge-handle" />
+      <Handle type="source" position={Position.Left} id="left-source" className="architecture-edge-handle" />
+
+      <div className="architecture-file-node-heading">
+        <FileCode2 size={15} />
+        <span>SOURCE FILE</span>
+      </div>
+
+      <strong title={data.filePath}>{data.label}</strong>
+
+      <span className="architecture-file-node-path" title={data.filePath}>
+        {data.filePath}
+      </span>
+
+      <div className="architecture-file-node-footer">
+        <span>{data.symbolCount} symbols</span>
+        <span className="architecture-file-expand">
+          {data.expanded ? (
+            <>
+              <ChevronDown size={13} /> Expanded
+            </>
+          ) : (
+            <>
+              <ChevronRight size={13} /> Expand
+            </>
+          )}
+        </span>
+      </div>
+
+    </div>
+  );
+}
+
 const nodeTypes = {
   symbol: SymbolNodeView,
+  fileGroup: FileGroupNodeView,
 };
 
-function createFlowNodes(
+function createFileGroups(
   graphNodes: ArchitectureGraph["nodes"],
-): SymbolFlowNode[] {
-  const fileGroups = new Map<string, typeof graphNodes>();
+): FileGroup[] {
+  const groups = new Map<string, FileGroup>();
 
   for (const node of graphNodes) {
-    const path = node.data.file_path;
-    const group = fileGroups.get(path) ?? [];
-    group.push(node);
-    fileGroups.set(path, group);
+    const filePath = node.data.file_path;
+    let group = groups.get(filePath);
+
+    if (!group) {
+      group = {
+        filePath,
+        label: filePath.split("/").pop() || filePath,
+        language: node.data.language ?? "Unknown",
+        symbols: [],
+      };
+
+      groups.set(filePath, group);
+    }
+
+    group.symbols.push(node);
   }
 
-  const groups = [...fileGroups.entries()].sort(([a], [b]) =>
-    a.localeCompare(b),
-  );
+  return [...groups.values()]
+    .map((group) => ({
+      ...group,
+      symbols: [...group.symbols].sort(
+        (a, b) =>
+          a.data.start_line - b.data.start_line ||
+          a.data.qualified_name.localeCompare(b.data.qualified_name),
+      ),
+    }))
+    .sort((a, b) => a.filePath.localeCompare(b.filePath));
+}
 
-  const laneOffsets = [0, 0, 0, 0];
+function createSymbolNodes(
+  graphNodes: ArchitectureGraph["nodes"],
+): SymbolFlowNode[] {
+  return graphNodes.map((item) => ({
+    id: item.id,
+    type: "symbol",
+    position: { x: 0, y: 0 },
+    data: item.data,
+  }));
+}
 
-  const result: SymbolFlowNode[] = [];
+function getFileNodeId(filePath: string): string {
+  return `file:${filePath}`;
+}
 
-  for (const [, group] of groups) {
-    const lane = laneOffsets.indexOf(Math.min(...laneOffsets));
-    const baseY = laneOffsets[lane];
+function createOverviewNodes(
+  groups: FileGroup[],
+  expandedFiles: Set<string>,
+): ArchitectureFlowNode[] {
+  const columns = 4;
+  const columnWidth = 320;
+  const rowHeights = new Map<number, number>();
 
-    const sorted = [...group].sort(
-      (a, b) =>
-        a.data.start_line - b.data.start_line ||
-        a.data.qualified_name.localeCompare(b.data.qualified_name),
+  groups.forEach((group, index) => {
+    const row = Math.floor(index / columns);
+    const expandedCount = expandedFiles.has(group.filePath)
+      ? group.symbols.length
+      : 0;
+
+    const requiredHeight = Math.max(
+      210,
+      135 + expandedCount * 96,
     );
 
-    sorted.forEach((item, index) => {
-      result.push({
-        id: item.id,
-        type: "symbol",
-        position: {
-          x: lane * 430,
-          y: baseY + index * 115,
-        },
-        data: item.data,
-      });
+    rowHeights.set(
+      row,
+      Math.max(rowHeights.get(row) ?? 0, requiredHeight),
+    );
+  });
+
+  const rowTops = new Map<number, number>();
+  let currentTop = 0;
+
+  for (let row = 0; row < Math.ceil(groups.length / columns); row++) {
+    rowTops.set(row, currentTop);
+    currentTop += (rowHeights.get(row) ?? 210) + 65;
+  }
+
+  const result: ArchitectureFlowNode[] = [];
+
+  groups.forEach((group, index) => {
+    const column = index % columns;
+    const row = Math.floor(index / columns);
+    const x = column * columnWidth;
+    const y = rowTops.get(row) ?? 0;
+    const expanded = expandedFiles.has(group.filePath);
+
+    result.push({
+      id: getFileNodeId(group.filePath),
+      type: "fileGroup",
+      position: { x, y },
+      data: {
+        label: group.label,
+        filePath: group.filePath,
+        language: group.language,
+        symbolCount: group.symbols.length,
+        expanded,
+      },
     });
 
-    laneOffsets[lane] += Math.max(sorted.length * 115, 190) + 100;
-  }
+    if (!expanded) return;
+
+    group.symbols.forEach((symbol, symbolIndex) => {
+      result.push({
+        id: symbol.id,
+        type: "symbol",
+        position: {
+          x: x + 18,
+          y: y + 120 + symbolIndex * 96,
+        },
+        data: symbol.data,
+      });
+    });
+  });
 
   return result;
 }
 
-function createFlowEdges(
+
+
+function createFileEdges(
+  groups: FileGroup[],
   graphEdges: ArchitectureGraph["edges"],
   relationFilter: RelationFilter,
+  visibleFlowNodes: ArchitectureFlowNode[],
+  expandedFiles: Set<string>,
 ): Edge[] {
-  return graphEdges
-    .filter(
-      (edge) =>
-        relationFilter === "all" ||
-        edge.relation === relationFilter,
-    )
-    .map((edge) => ({
-      id: edge.id,
-      source: edge.source,
-      target: edge.target,
+  const symbolPaths = new Map<string, string>();
+
+  for (const group of groups) {
+    for (const symbol of group.symbols) {
+      symbolPaths.set(symbol.id, group.filePath);
+    }
+  }
+
+  const visibleNodes = new Map<string, ArchitectureFlowNode>(
+    visibleFlowNodes.map((node) => [node.id, node]),
+  );
+
+  const createVisibleEdge = (
+    id: string,
+    sourceId: string,
+    targetId: string,
+    label: string,
+    animated: boolean,
+    weight = 1,
+  ): Edge | null => {
+    const sourceNode = visibleNodes.get(sourceId);
+    const targetNode = visibleNodes.get(targetId);
+
+    if (!sourceNode || !targetNode) return null;
+
+    const sourceWidth =
+      sourceNode.type === "fileGroup" ? 260 : 215;
+    const targetWidth =
+      targetNode.type === "fileGroup" ? 260 : 215;
+
+    const dx =
+      targetNode.position.x + targetWidth / 2 -
+      (sourceNode.position.x + sourceWidth / 2);
+
+    const dy =
+      targetNode.position.y + 40 -
+      (sourceNode.position.y + 40);
+
+    let sourceSide: string;
+    let targetSide: string;
+
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      sourceSide = dx >= 0 ? "right" : "left";
+      targetSide = dx >= 0 ? "left" : "right";
+    } else {
+      sourceSide = dy >= 0 ? "bottom" : "top";
+      targetSide = dy >= 0 ? "top" : "bottom";
+    }
+
+    return {
+      id,
+      source: sourceId,
+      target: targetId,
+      sourceHandle: `${sourceSide}-source`,
+      targetHandle: `${targetSide}-target`,
       type: "smoothstep",
-      label: edge.relation,
-      animated: edge.relation === "calls",
+      label,
+      animated,
       markerEnd: {
         type: MarkerType.ArrowClosed,
         color: "#8171b9",
       },
       style: {
         stroke: "#8171b9",
-        strokeWidth: 1.35,
+        strokeWidth: Math.min(
+          3,
+          1.35 + Math.log2(weight + 1) * 0.3,
+        ),
       },
       labelStyle: {
         fill: "#b7aacd",
@@ -180,21 +386,154 @@ function createFlowEdges(
         fill: "#151421",
         fillOpacity: 0.95,
       },
-    }));
+    };
+  };
+
+  const collapsedFileEdges = new Map<
+    string,
+    {
+      sourcePath: string;
+      targetPath: string;
+      relations: Map<string, number>;
+    }
+  >();
+
+  const symbolEdges: Edge[] = [];
+
+  for (const edge of graphEdges) {
+    if (
+      relationFilter !== "all" &&
+      edge.relation !== relationFilter
+    ) {
+      continue;
+    }
+
+    const sourcePath = symbolPaths.get(edge.source);
+    const targetPath = symbolPaths.get(edge.target);
+
+    if (!sourcePath || !targetPath) continue;
+
+    const sourceExpanded = expandedFiles.has(sourcePath);
+    const targetExpanded = expandedFiles.has(targetPath);
+
+    // Dependencies inside a collapsed file cannot be shown at
+    // symbol level, so omit them until that file is expanded.
+    if (
+      sourcePath === targetPath &&
+      !sourceExpanded
+    ) {
+      continue;
+    }
+
+    // Preserve compact, aggregated connections when both files
+    // are collapsed.
+    if (!sourceExpanded && !targetExpanded) {
+      const key = JSON.stringify([sourcePath, targetPath]);
+
+      let existing = collapsedFileEdges.get(key);
+
+      if (!existing) {
+        existing = {
+          sourcePath,
+          targetPath,
+          relations: new Map<string, number>(),
+        };
+
+        collapsedFileEdges.set(key, existing);
+      }
+
+      existing.relations.set(
+        edge.relation,
+        (existing.relations.get(edge.relation) ?? 0) + 1,
+      );
+
+      continue;
+    }
+
+    // An expanded file exposes its actual symbol as the endpoint.
+    // A collapsed file continues to use its file card.
+    const sourceId = sourceExpanded
+      ? edge.source
+      : getFileNodeId(sourcePath);
+
+    const targetId = targetExpanded
+      ? edge.target
+      : getFileNodeId(targetPath);
+
+    const visibleEdge = createVisibleEdge(
+      `symbol-edge:${edge.id}`,
+      sourceId,
+      targetId,
+      edge.relation,
+      edge.relation === "calls",
+    );
+
+    if (visibleEdge) {
+      symbolEdges.push(visibleEdge);
+    }
+  }
+
+  const fileEdges: Edge[] = [];
+
+  for (const [key, item] of collapsedFileEdges) {
+    const relationEntries = [...item.relations.entries()].sort(
+      ([a], [b]) => a.localeCompare(b),
+    );
+
+    const totalCount = relationEntries.reduce(
+      (total, [, count]) => total + count,
+      0,
+    );
+
+    const label = relationEntries
+      .map(([relation, count]) =>
+        count > 1 ? `${relation} ×${count}` : relation,
+      )
+      .join(" · ");
+
+    const visibleEdge = createVisibleEdge(
+      `file-edge:${key}`,
+      getFileNodeId(item.sourcePath),
+      getFileNodeId(item.targetPath),
+      label,
+      item.relations.has("calls"),
+      totalCount,
+    );
+
+    if (visibleEdge) {
+      fileEdges.push(visibleEdge);
+    }
+  }
+
+  return [...fileEdges, ...symbolEdges];
 }
 
 function GraphCanvas({ graph }: { graph: ArchitectureGraph }) {
-  const { fitView } = useReactFlow<SymbolFlowNode, Edge>();
+  const { fitView, setViewport } = useReactFlow<ArchitectureFlowNode, Edge>();
 
   const [search, setSearch] = useState("");
   const [relationFilter, setRelationFilter] =
     useState<RelationFilter>("all");
   const [selectedNodeId, setSelectedNodeId] =
     useState<string | null>(null);
+  const [selectedFilePath, setSelectedFilePath] =
+    useState<string | null>(null);
+  const [expandedFiles, setExpandedFiles] =
+    useState<Set<string>>(() => new Set());
 
-  const baseNodes = useMemo(
-    () => createFlowNodes(graph.nodes),
+  const symbolNodes = useMemo(
+    () => createSymbolNodes(graph.nodes),
     [graph.nodes],
+  );
+
+  const fileGroups = useMemo(
+    () => createFileGroups(graph.nodes),
+    [graph.nodes],
+  );
+
+  const fileNodes = useMemo(
+    () => createOverviewNodes(fileGroups, expandedFiles),
+    [fileGroups, expandedFiles],
   );
 
   const matchingIds = useMemo(() => {
@@ -203,7 +542,7 @@ function GraphCanvas({ graph }: { graph: ArchitectureGraph }) {
     if (!query) return null;
 
     return new Set(
-      baseNodes
+      symbolNodes
         .filter((node) => {
           const data = node.data;
 
@@ -220,27 +559,142 @@ function GraphCanvas({ graph }: { graph: ArchitectureGraph }) {
         })
         .map((node) => node.id),
     );
-  }, [baseNodes, search]);
+  }, [symbolNodes, search]);
 
-  const nodes = useMemo(
-    () =>
-      baseNodes.map((node) => ({
-        ...node,
-        style: {
-          opacity:
-            matchingIds && !matchingIds.has(node.id) ? 0.16 : 1,
-        },
-      })),
-    [baseNodes, matchingIds],
-  );
+  const matchingPaths = useMemo(() => {
+    if (!matchingIds) return null;
 
-  const edges = useMemo(
-    () => createFlowEdges(graph.edges, relationFilter),
-    [graph.edges, relationFilter],
-  );
+    return new Set(
+      symbolNodes
+        .filter((node) => matchingIds.has(node.id))
+        .map((node) => node.data.file_path),
+    );
+  }, [symbolNodes, matchingIds]);
 
   const selectedNode = graph.nodes.find(
     (node) => node.id === selectedNodeId,
+  );
+
+  const dependencyFocusIds = useMemo(() => {
+    if (!selectedNode) return null;
+
+    const ids = new Set<string>([selectedNode.id]);
+
+    for (const edge of graph.edges) {
+      if (edge.source === selectedNode.id) {
+        ids.add(edge.target);
+      } else if (edge.target === selectedNode.id) {
+        ids.add(edge.source);
+      }
+    }
+
+    return ids;
+  }, [graph.edges, selectedNode]);
+
+  const dependencyFocusPaths = useMemo(() => {
+    if (!dependencyFocusIds) return null;
+
+    return new Set(
+      graph.nodes
+        .filter((node) => dependencyFocusIds.has(node.id))
+        .map((node) => node.data.file_path),
+    );
+  }, [graph.nodes, dependencyFocusIds]);
+
+  const nodes = useMemo(
+    () =>
+      fileNodes.map((node) => {
+        const matches =
+          node.type === "fileGroup"
+            ? !matchingPaths ||
+              matchingPaths.has(
+                (node.data as FileGroupData).filePath,
+              )
+            : !matchingIds || matchingIds.has(node.id);
+
+        const inDependencyFocus =
+          !dependencyFocusIds ||
+          (node.type === "fileGroup"
+            ? dependencyFocusPaths?.has(
+                (node.data as FileGroupData).filePath,
+              ) ?? false
+            : dependencyFocusIds.has(node.id));
+
+        const opacity =
+          matches && inDependencyFocus
+            ? 1
+            : matches || inDependencyFocus
+              ? 0.35
+              : 0.12;
+
+        return {
+          ...node,
+          style: { opacity },
+        };
+      }),
+    [
+      fileNodes,
+      matchingIds,
+      matchingPaths,
+      dependencyFocusIds,
+      dependencyFocusPaths,
+    ],
+  );
+
+  const edges = useMemo(() => {
+    const visibleEdges = createFileEdges(
+      fileGroups,
+      graph.edges,
+      relationFilter,
+      fileNodes,
+      expandedFiles,
+    );
+
+    if (!selectedNode) return visibleEdges;
+
+    const focusedEdgeIds = new Set(
+      graph.edges
+        .filter(
+          (edge) =>
+            edge.source === selectedNode.id ||
+            edge.target === selectedNode.id,
+        )
+        .map((edge) => `symbol-edge:${edge.id}`),
+    );
+
+    return visibleEdges.map((edge) => {
+      const focused = focusedEdgeIds.has(edge.id);
+
+      return {
+        ...edge,
+        animated: focused && Boolean(edge.animated),
+        style: {
+          ...edge.style,
+          opacity: focused ? 1 : 0.1,
+          stroke: focused ? "#c4b5fd" : "#8171b9",
+          strokeWidth: focused ? 2.6 : 1,
+        },
+        labelStyle: {
+          ...edge.labelStyle,
+          opacity: focused ? 1 : 0.1,
+        },
+        labelBgStyle: {
+          ...edge.labelBgStyle,
+          fillOpacity: focused ? 0.95 : 0.15,
+        },
+      };
+    });
+  }, [
+    fileGroups,
+    graph.edges,
+    relationFilter,
+    fileNodes,
+    expandedFiles,
+    selectedNode,
+  ]);
+
+  const selectedFile = fileGroups.find(
+    (group) => group.filePath === selectedFilePath,
   );
 
   const relatedEdges = useMemo(
@@ -255,29 +709,106 @@ function GraphCanvas({ graph }: { graph: ArchitectureGraph }) {
     [graph.edges, selectedNode],
   );
 
+  const focusTargetId =
+    selectedNodeId ??
+    (selectedFilePath ? getFileNodeId(selectedFilePath) : null);
+
+  const previousFocusTargetId = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!focusTargetId) {
+      if (previousFocusTargetId.current !== null) {
+        void setViewport(
+          { x: 20, y: 20, zoom: 0.7 },
+          { duration: 550 },
+        );
+      }
+
+      previousFocusTargetId.current = null;
+      return;
+    }
+
+    previousFocusTargetId.current = focusTargetId;
+
+    if (!nodes.some((node) => node.id === focusTargetId)) {
+      return;
+    }
+
+    void fitView({
+      nodes: [{ id: focusTargetId }],
+      duration: 550,
+      padding: 0.5,
+    });
+  }, [focusTargetId, nodes, fitView, setViewport]);
+
   const handleSearch = () => {
     if (!matchingIds || matchingIds.size === 0) return;
 
-    const firstMatch = baseNodes.find((node) =>
+    const firstMatch = symbolNodes.find((node) =>
       matchingIds.has(node.id),
     );
 
     if (!firstMatch) return;
 
-    setSelectedNodeId(firstMatch.id);
+    const filePath = firstMatch.data.file_path;
 
-    void fitView({
-      nodes: [{ id: firstMatch.id }],
-      duration: 550,
-      padding: 0.55,
-    });
+    setExpandedFiles((current) => new Set([...current, filePath]));
+    setSelectedFilePath(filePath);
+    setSelectedNodeId(firstMatch.id);
   };
 
   const handleFitView = () => {
-    void fitView({
-      duration: 500,
-      padding: 0.2,
-    });
+    void setViewport(
+      { x: 20, y: 20, zoom: 0.7 },
+      { duration: 500 },
+    );
+  };
+
+  const handleNodeClick = (
+    node: ArchitectureFlowNode,
+  ) => {
+    if (node.type === "fileGroup") {
+      const filePath = (node.data as FileGroupData).filePath;
+
+      setSelectedNodeId(null);
+      setSelectedFilePath(filePath);
+
+      setExpandedFiles((current) => {
+        const next = new Set(current);
+
+        if (next.has(filePath)) {
+          next.delete(filePath);
+        } else {
+          next.add(filePath);
+        }
+
+        return next;
+      });
+
+      return;
+    }
+
+    const symbol = node.data as ArchitectureNodeData;
+
+    setSelectedNodeId(node.id);
+    setSelectedFilePath(symbol.file_path);
+  };
+
+  const handleRelatedSymbolClick = (relatedNodeId: string) => {
+    const relatedNode = graph.nodes.find(
+      (node) => node.id === relatedNodeId,
+    );
+
+    if (!relatedNode) return;
+
+    const filePath = relatedNode.data.file_path;
+
+    setSearch("");
+    setExpandedFiles(
+      (current) => new Set([...current, filePath]),
+    );
+    setSelectedFilePath(filePath);
+    setSelectedNodeId(relatedNode.id);
   };
 
   return (
@@ -302,6 +833,7 @@ function GraphCanvas({ graph }: { graph: ArchitectureGraph }) {
               onClick={() => {
                 setSearch("");
                 setSelectedNodeId(null);
+                setSelectedFilePath(null);
               }}
               aria-label="Clear search"
             >
@@ -361,7 +893,12 @@ function GraphCanvas({ graph }: { graph: ArchitectureGraph }) {
             </span>
 
             <span>
-              {nodes.length.toLocaleString()} displayed nodes
+              <FileCode2 size={13} />
+              {fileGroups.length.toLocaleString()} source files
+            </span>
+
+            <span>
+              {nodes.length.toLocaleString()} visible items
             </span>
           </div>
 
@@ -371,12 +908,14 @@ function GraphCanvas({ graph }: { graph: ArchitectureGraph }) {
               edges={edges}
               nodeTypes={nodeTypes}
               onNodeClick={(_, node) =>
-                setSelectedNodeId(node.id)
+                handleNodeClick(node as ArchitectureFlowNode)
               }
-              onPaneClick={() => setSelectedNodeId(null)}
-              fitView
-              fitViewOptions={{ padding: 0.2 }}
-              minZoom={0.04}
+              onPaneClick={() => {
+                setSelectedNodeId(null);
+                setSelectedFilePath(null);
+              }}
+              defaultViewport={{ x: 20, y: 20, zoom: 0.7 }}
+              minZoom={0.12}
               maxZoom={2}
               defaultEdgeOptions={{ type: "smoothstep" }}
               proOptions={{ hideAttribution: true }}
@@ -391,7 +930,9 @@ function GraphCanvas({ graph }: { graph: ArchitectureGraph }) {
               <Controls />
 
               <MiniMap
-                nodeColor="#8b78c6"
+                nodeColor={(node) =>
+                  node.type === "fileGroup" ? "#60a5fa" : "#8b78c6"
+                }
                 maskColor="rgba(8, 8, 16, 0.72)"
                 className="architecture-minimap"
               />
@@ -399,7 +940,7 @@ function GraphCanvas({ graph }: { graph: ArchitectureGraph }) {
           </div>
 
           <div className="architecture-legend">
-            <span><i className="legend-module" /> Module</span>
+            <span><i className="legend-file" /> Source file</span>
             <span><i className="legend-class" /> Class</span>
             <span><i className="legend-function" /> Function</span>
             <span><i className="legend-method" /> Method</span>
@@ -421,7 +962,10 @@ function GraphCanvas({ graph }: { graph: ArchitectureGraph }) {
                 <button
                   type="button"
                   className="icon-button"
-                  onClick={() => setSelectedNodeId(null)}
+                  onClick={() => {
+                    setSelectedNodeId(null);
+                    setSelectedFilePath(null);
+                  }}
                   aria-label="Close symbol details"
                 >
                   <X size={17} />
@@ -479,9 +1023,7 @@ function GraphCanvas({ graph }: { graph: ArchitectureGraph }) {
               )}
 
               <div className="architecture-detail-group">
-                <label>
-                  Relationships ({relatedEdges.length})
-                </label>
+                <label>Relationships ({relatedEdges.length})</label>
 
                 {relatedEdges.length === 0 ? (
                   <p className="architecture-muted">
@@ -499,21 +1041,140 @@ function GraphCanvas({ graph }: { graph: ArchitectureGraph }) {
                         (node) => node.id === relatedId,
                       );
 
+                      if (!relatedNode) {
+                        return (
+                          <div
+                            className="architecture-related-item"
+                            key={edge.id}
+                          >
+                            <span>{edge.relation}</span>
+                            <strong>Unknown symbol</strong>
+                          </div>
+                        );
+                      }
+
                       return (
-                        <div
+                        <button
+                          type="button"
                           className="architecture-related-item"
                           key={edge.id}
+                          onClick={() =>
+                            handleRelatedSymbolClick(relatedNode.id)
+                          }
+                          aria-label={`Open related symbol ${relatedNode.data.label}`}
+                          title="Open this related symbol in the graph"
                         >
-                          <span>{edge.relation}</span>
+                          <span>
+                            {edge.relation} · {outgoing ? "OUTGOING" : "INCOMING"}
+                          </span>
                           <strong>
                             {outgoing ? "→ " : "← "}
-                            {relatedNode?.data.label ?? "Unknown symbol"}
+                            {relatedNode.data.label}
+                            <ChevronRight size={14} />
                           </strong>
-                        </div>
+                        </button>
                       );
                     })}
                   </div>
                 )}
+              </div>
+            </>
+          ) : selectedFile ? (
+            <>
+              <div className="architecture-details-header">
+                <div>
+                  <span className="architecture-details-eyebrow">
+                    FILE OVERVIEW
+                  </span>
+                  <h3>{selectedFile.label}</h3>
+                </div>
+
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={() => setSelectedFilePath(null)}
+                  aria-label="Close file details"
+                >
+                  <X size={17} />
+                </button>
+              </div>
+
+              <span className="architecture-kind-badge kind-module">
+                {selectedFile.language}
+              </span>
+
+              <div className="architecture-detail-group">
+                <label>Source path</label>
+                <p className="architecture-file-path">
+                  <FileCode2 size={14} />
+                  {selectedFile.filePath}
+                </p>
+              </div>
+
+              <div className="architecture-detail-grid">
+                <div>
+                  <label>Symbols</label>
+                  <strong>{selectedFile.symbols.length}</strong>
+                </div>
+
+                <div>
+                  <label>Language</label>
+                  <strong>{selectedFile.language}</strong>
+                </div>
+              </div>
+
+              <div className="architecture-detail-group">
+                <label>Extracted symbols</label>
+
+                <button
+                  type="button"
+                  className="architecture-tool-button"
+                  onClick={() => {
+                    setExpandedFiles((current) => {
+                      const next = new Set(current);
+
+                      if (next.has(selectedFile.filePath)) {
+                        next.delete(selectedFile.filePath);
+                      } else {
+                        next.add(selectedFile.filePath);
+                      }
+
+                      return next;
+                    });
+                  }}
+                >
+                  {expandedFiles.has(selectedFile.filePath)
+                    ? "Collapse symbols"
+                    : "Expand symbols"}
+                </button>
+
+                <div className="architecture-file-symbol-list">
+                  {selectedFile.symbols.slice(0, 60).map((symbol) => (
+                    <button
+                      type="button"
+                      className="architecture-file-symbol"
+                      key={symbol.id}
+                      onClick={() => {
+                        setExpandedFiles(
+                          (current) =>
+                            new Set([...current, selectedFile.filePath]),
+                        );
+                        setSelectedNodeId(symbol.id);
+                      }}
+                    >
+                      <span>{getKindLabel(symbol.data.kind)}</span>
+                      <strong>{symbol.data.label}</strong>
+                      <small>Lines {symbol.data.start_line}–{symbol.data.end_line}</small>
+                    </button>
+                  ))}
+
+                  {selectedFile.symbols.length > 60 && (
+                    <p className="architecture-muted">
+                      Showing 60 of {selectedFile.symbols.length} symbols.
+                      Use search to find a specific symbol.
+                    </p>
+                  )}
+                </div>
               </div>
             </>
           ) : (
@@ -525,13 +1186,14 @@ function GraphCanvas({ graph }: { graph: ArchitectureGraph }) {
               <h3>Explore your codebase</h3>
 
               <p>
-                Select any module, class, function, or method in the
-                graph to inspect its source information and dependencies.
+                Start with the source-file overview. Expand a file to see
+                its classes and functions, then select a symbol to inspect
+                its dependencies.
               </p>
 
               <div className="architecture-details-hint">
                 <ArrowDownToLine size={14} />
-                Click a graph node to view details
+                Select a source file to begin
               </div>
             </div>
           )}
@@ -540,6 +1202,7 @@ function GraphCanvas({ graph }: { graph: ArchitectureGraph }) {
     </div>
   );
 }
+
 
 function getApiError(error: unknown): string {
   if (axios.isAxiosError(error)) {
