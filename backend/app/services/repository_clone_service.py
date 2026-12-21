@@ -25,6 +25,7 @@ class RepositoryCloneService:
         self,
         repository_id: ObjectId,
         user_id: ObjectId,
+        attempt_id: str | None = None,
     ) -> Path:
         """Retrieve credentials and clone an owned GitHub repository."""
 
@@ -44,6 +45,18 @@ class RepositoryCloneService:
             raise RepositoryCloneError(
                 "GitHub account is not connected."
             )
+
+# New indexing attempts always receive an isolated clone.
+        if attempt_id is not None:
+            return await self.git.clone_repository(
+               repository_id=repository.id,
+                repository_url=repository.html_url,
+                access_token=access_token,
+                branch=repository.default_branch,
+                attempt_id=attempt_id,
+            )
+
+        # Preserve the legacy shared-workspace behavior for existing callers.
 
         workspace = (
             self.git.workspace

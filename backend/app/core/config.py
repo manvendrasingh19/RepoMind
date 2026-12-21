@@ -37,6 +37,15 @@ class Settings(BaseSettings):
     qdrant_url: str = "http://localhost:6333"
     qdrant_collection: str = "repository_code_embeddings"
 
+    # Local Ollama models
+    ollama_base_url: str = "http://localhost:11434"
+    llm_model: str = "qwen3:4b"
+    embedding_model: str = "qwen3-embedding:0.6b"
+    embedding_dimension: int = Field(default=1024, ge=1)
+    ollama_chat_timeout_seconds: int = Field(default=300, ge=30)
+    ollama_num_ctx: int = Field(default=4096, ge=1024)
+    ollama_num_predict: int = Field(default=768, ge=128)
+
     # GitHub OAuth
     github_client_id: str = ""
     github_client_secret: str = ""

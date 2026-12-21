@@ -2,6 +2,7 @@ from bson import ObjectId
 from pymongo import ASCENDING, UpdateOne
 from pymongo.asynchronous.database import AsyncDatabase
 
+from app.models.dependency import DependencyType
 from app.models.dependency_version import DependencyVersionModel
 from app.models.indexing_snapshot import SnapshotStatus
 
@@ -252,3 +253,77 @@ class DependencyVersionRepository:
             DependencyVersionModel.model_validate(document)
             for document in documents
         ]
+
+    async def list_calls_from_symbols(
+        self,
+        repository_id: ObjectId,
+        scan_id: ObjectId,
+        user_id: ObjectId,
+        source_symbol_ids: list[ObjectId],
+        limit: int = 24,
+    ) -> list[DependencyVersionModel]:
+        """Retrieve bounded outgoing CALLS edges from authorized symbols."""
+
+        if not 1 <= limit <= 100:
+            raise ValueError("Dependency lookup limit must be between 1 and 100.")
+
+        if any(
+            not isinstance(symbol_id, ObjectId)
+            for symbol_id in source_symbol_ids
+        ):
+            raise ValueError("Every source symbol ID must be a BSON ObjectId.")
+
+        unique_ids = list(dict.fromkeys(source_symbol_ids))
+
+        if not unique_ids:
+            return []
+
+        if len(unique_ids) > 32:
+            raise ValueError("At most 32 source symbols can be queried.")
+
+        has_access = await self._verify_snapshot_access(
+            repository_id,
+            scan_id,
+            user_id,
+        )
+
+        if not has_access:
+            raise PermissionError(
+                "You do not have access to this repository snapshot."
+            )
+
+        query = {
+            "repository_id": repository_id,
+            "scan_id": scan_id,
+            "source_symbol_version_id": {"$in": unique_ids},
+            "relation": DependencyType.CALLS.value,
+        }
+
+        cursor = (
+            self.collection.find(query)
+            .sort([
+                ("source_symbol_version_id", ASCENDING),
+                ("target_symbol_version_id", ASCENDING),
+            ])
+            .limit(limit)
+        )
+
+        documents = await cursor.to_list(length=limit)
+
+        dependencies = []
+
+        for document in documents:
+            # Defend against malformed or unexpectedly scoped records.
+            if (
+                document.get("repository_id") != repository_id
+                or document.get("scan_id") != scan_id
+                or document.get("source_symbol_version_id") not in unique_ids
+                or document.get("relation") != DependencyType.CALLS.value
+            ):
+                continue
+
+            dependencies.append(
+                DependencyVersionModel.model_validate(document)
+            )
+
+        return dependencies

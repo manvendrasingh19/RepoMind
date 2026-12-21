@@ -314,24 +314,40 @@ class RepositoryScannerService:
 
         return result.stdout
 
+
     def get_repository_root(
         self,
         repository_id: ObjectId,
+        workspace_path: Path | None = None,
     ) -> Path:
-        """Resolve and validate a cloned repository workspace."""
+        """Resolve and validate a repository or attempt-specific workspace."""
 
-        repository_root = (
-            self.workspace.expanduser()
-            / str(repository_id)
-            / "source"
-        )
+        workspace_root = self.workspace.expanduser().resolve()
+        repository_directory = workspace_root / str(repository_id)
 
         try:
-            repository_root = repository_root.resolve(strict=True)
+            repository_directory = repository_directory.resolve(strict=True)
+
+            repository_root = (
+                Path(workspace_path).expanduser()
+                if workspace_path is not None
+                else repository_directory / "source"
+            ).resolve(strict=True)
+
         except OSError as exc:
             raise RepositoryScanError(
                 "Repository workspace does not exist."
             ) from exc
+
+        if not repository_directory.is_relative_to(workspace_root):
+            raise RepositoryScanError(
+                "Repository directory resolves outside the configured workspace."
+            )
+
+        if not repository_root.is_relative_to(repository_directory):
+            raise RepositoryScanError(
+                "Repository workspace does not belong to the requested repository."
+            )
 
         if not repository_root.is_dir():
             raise RepositoryScanError(
@@ -346,6 +362,7 @@ class RepositoryScannerService:
             )
 
         return repository_root
+
 
     @staticmethod
     def _parse_git_tree(
@@ -378,13 +395,14 @@ class RepositoryScannerService:
                 continue
 
             path = os.fsdecode(raw_path)
+            raw_parts = path.split("/")
             relative_path = PurePosixPath(path)
 
             if (
-                relative_path.is_absolute()
+                not path
+                or path.startswith("/")
+                or any(part in {"", ".", ".."} for part in raw_parts)
                 or not relative_path.parts
-                or ".." in relative_path.parts
-                or "." in relative_path.parts
             ):
                 raise RepositoryScanError(
                     "Git returned an unsafe repository path."
@@ -403,10 +421,14 @@ class RepositoryScannerService:
     def discover_repository(
         self,
         repository_id: ObjectId,
+        workspace_path: Path | None = None,
     ) -> RepositorySnapshot:
         """Discover regular tracked files at the current HEAD commit."""
 
-        repository_root = self.get_repository_root(repository_id)
+        repository_root = self.get_repository_root(
+            repository_id,
+            workspace_path,
+        )
 
         commit_sha = self._run_git(
             repository_root,
@@ -469,6 +491,7 @@ class RepositoryScannerService:
     def scan_repository(
         self,
         repository_id: ObjectId,
+        workspace_path: Path | None = None,
     ) -> RepositoryScanResult:
         """
         Discover and inspect eligible files from a repository snapshot.
@@ -477,7 +500,10 @@ class RepositoryScannerService:
         the returned result.
         """
 
-        snapshot = self.discover_repository(repository_id)
+        snapshot = self.discover_repository(
+            repository_id,
+            workspace_path,
+        )
 
         scanned_files: list[ScannedRepositoryFile] = []
 

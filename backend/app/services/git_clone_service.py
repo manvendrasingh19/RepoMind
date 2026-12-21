@@ -1,5 +1,6 @@
 import asyncio
 import os
+import re
 import signal
 import subprocess
 import tempfile
@@ -416,8 +417,9 @@ class GitCloneService:
         repository_url: str,
         access_token: str,
         branch: str = "main",
+        attempt_id: str | None = None,
     ) -> Path:
-        """Safely clone a GitHub repository using isolated staging."""
+        """Clone a GitHub repository into an isolated indexing workspace."""
 
         if not access_token:
             raise GitCloneError("GitHub access token is missing.")
@@ -425,16 +427,38 @@ class GitCloneService:
         clone_url = self._validate_github_url(repository_url)
         branch = self._validate_branch(branch)
 
-        destination = self.workspace / str(repository_id) / "source"
-
-        if destination.exists():
-            raise GitCloneError(
-                "Repository workspace already exists."
-            )
+        if (
+            attempt_id is not None
+            and re.fullmatch(r"[0-9a-f]{32}", attempt_id) is None
+        ):
+            raise GitCloneError("Invalid indexing attempt ID.")
 
         try:
-            self.workspace.mkdir(parents=True, exist_ok=True)
-            destination.parent.mkdir(parents=True, exist_ok=True)
+            workspace_root = self.workspace.expanduser()
+            workspace_root.mkdir(parents=True, exist_ok=True)
+            workspace_root = workspace_root.resolve(strict=True)
+
+            destination_parent = workspace_root / str(repository_id)
+
+            if attempt_id is not None:
+                destination_parent = (
+                    destination_parent / "attempts" / attempt_id
+                )
+
+            destination_parent.mkdir(parents=True, exist_ok=True)
+            destination_parent = destination_parent.resolve(strict=True)
+
+            if not destination_parent.is_relative_to(workspace_root):
+                raise GitCloneError(
+                    "Indexing workspace resolves outside its configured directory."
+                )
+
+            destination = destination_parent / "source"
+
+            if destination.exists() or destination.is_symlink():
+                raise GitCloneError(
+                    "Indexing attempt workspace already exists."
+                )
 
             # Each clone operates in its own isolated staging directory.
             with tempfile.TemporaryDirectory(

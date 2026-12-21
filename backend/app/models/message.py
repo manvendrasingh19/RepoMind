@@ -21,6 +21,8 @@ class MessageCitation(BaseModel):
     start_line: int = Field(ge=1)
     end_line: int = Field(ge=1)
     symbol_id: PyObjectId | None = None
+    qualified_name: str | None = None
+    relevance_score: float | None = None
 
     model_config = ConfigDict(
         arbitrary_types_allowed=True,

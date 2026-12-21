@@ -3,7 +3,9 @@ import logging
 from uuid import uuid4
 
 from bson import ObjectId
+from qdrant_client import AsyncQdrantClient
 
+from app.core.config import settings
 from app.models.indexing_job import JobStatus
 from app.models.indexing_snapshot import (
     IndexingSnapshotModel,
@@ -21,6 +23,9 @@ from app.services.repository_clone_service import (
 )
 from app.services.repository_dependency_resolver import (
     RepositoryDependencyResolver,
+)
+from app.services.repository_embedding_service import (
+    RepositoryEmbeddingService,
 )
 from app.services.repository_indexing_service import (
     RepositoryIndexingService,
@@ -104,6 +109,7 @@ async def _index_repository(
     user_id: str,
 ) -> dict:
     database = WorkerDatabase()
+    qdrant_client: AsyncQdrantClient | None = None
 
     heartbeat_task: asyncio.Task | None = None
     stop_event = asyncio.Event()
@@ -114,6 +120,11 @@ async def _index_repository(
     snapshot_activated = False
     claimed_job = None
     processing_handler_started = False
+    embedding_result = {
+        "status": "not_started",
+        "total_chunks": 0,
+        "indexed_chunks": 0,
+    }
 
     try:
         db = await database.connect()
@@ -203,6 +214,7 @@ async def _index_repository(
             workspace = await clone_service.clone_repository(
                 job.repository_id,
                 parsed_user_id,
+                attempt_id=lock_id,
             )
 
             await _ensure_lease_is_valid(heartbeat_task)
@@ -219,6 +231,7 @@ async def _index_repository(
             scan = await asyncio.to_thread(
                 scanner.scan_repository,
                 job.repository_id,
+                workspace_path=workspace,
             )
 
             await _ensure_lease_is_valid(heartbeat_task)
@@ -227,6 +240,8 @@ async def _index_repository(
             snapshot = IndexingSnapshotModel(
                 repository_id=job.repository_id,
                 requested_by=parsed_user_id,
+                job_id=parsed_job_id,
+                attempt_id=lock_id,
                 commit_sha=scan.commit_sha,
             )
 
@@ -364,16 +379,55 @@ async def _index_repository(
             await jobs.update_progress(
                 parsed_job_id,
                 parsed_user_id,
+                88,
+            )
+
+            # 13. Generate semantic embeddings independently of AST indexing.
+            # Embedding failures must not invalidate a successful AST snapshot.
+            try:
+                qdrant_client = AsyncQdrantClient(
+                    url=settings.qdrant_url,
+                    timeout=15,
+                )
+
+                embedding_service = RepositoryEmbeddingService(
+                    database=db,
+                    qdrant_client=qdrant_client,
+                )
+
+                embedding_result = await embedding_service.index_snapshot(
+                    scan=scan,
+                    registration=registration,
+                    symbols=symbols,
+                    scan_id=snapshot_id,
+                    user_id=parsed_user_id,
+                )
+            except Exception as embedding_error:
+                logger.exception(
+                    "Unable to initialize repository embedding indexing."
+                )
+                embedding_result = {
+                    "status": "failed",
+                    "total_chunks": 0,
+                    "indexed_chunks": 0,
+                    "error": str(embedding_error)[:1000],
+                }
+
+            await _ensure_lease_is_valid(heartbeat_task)
+
+            await jobs.update_progress(
+                parsed_job_id,
+                parsed_user_id,
                 92,
             )
 
-            # 13. Stop the heartbeat before atomic activation.
+            # 14. Stop the heartbeat before atomic activation.
             # Finalization renews the lease itself during validation.
             stop_event.set()
             await heartbeat_task
             heartbeat_task = None
 
-                        # 14. Validate the snapshot and activate it.
+            # 15. Validate the snapshot and activate it.
             try:
                 finalization = await indexing.finalize_snapshot(
                     scan=scan,
@@ -458,6 +512,7 @@ async def _index_repository(
                 "symbol_edges": dependency_result.symbol_edges,
                 "dependencies": dependency_result.total_edges,
                 "progress": 100,
+                "embedding_index": embedding_result,
             }
 
         except Exception as exc:
@@ -604,6 +659,14 @@ async def _index_repository(
             except Exception:
                 logger.exception(
                     "Lease heartbeat failed during final cleanup."
+                )
+
+        if qdrant_client is not None:
+            try:
+                await qdrant_client.close()
+            except Exception:
+                logger.exception(
+                    "Unable to close the worker Qdrant connection."
                 )
 
         await database.close()

@@ -43,6 +43,11 @@ class IndexingSnapshotRepository:
                 "New snapshots must start in the building state."
             )
 
+        if snapshot.job_id is None or not snapshot.attempt_id:
+            raise ValueError(
+                "New snapshots must identify their indexing job and attempt."
+            )
+
         has_access = await self._verify_ownership(
             snapshot.repository_id,
             snapshot.requested_by,

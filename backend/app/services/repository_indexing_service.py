@@ -505,6 +505,15 @@ class RepositoryIndexingService:
                         f"{file_version.path}."
                     )
 
+                # Keep the in-memory registration synchronized with MongoDB.
+                # Downstream stages, including semantic chunking, reuse these
+                # file-version models after parsing has completed.
+                registration.files_by_path[file_version.path] = (
+                    file_version.model_copy(
+                        update={"parsing_status": final_status.value}
+                    )
+                )
+
                 if final_status == FileVersionParsingStatus.COMPLETED:
                     completed_files += 1
                 else:
@@ -625,10 +634,12 @@ class RepositoryIndexingService:
         if (
             snapshot.repository_id != repository_id
             or snapshot.status != "building"
+            or snapshot.job_id != job_id
+            or snapshot.attempt_id != lock_id
         ):
             raise ValueError(
                 "Snapshot does not belong to this repository "
-                "or is not in the building state."
+                "and indexing attempt, or is not in the building state."
             )
 
         await renew_lease()

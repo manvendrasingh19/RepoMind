@@ -313,6 +313,8 @@ class RepositoryRepository:
                 "_id": scan_id,
                 "repository_id": repository_id,
                 "requested_by": user_id,
+                "job_id": job_id,
+                "attempt_id": lock_id,
                 "status": "ready",
             },
             {"commit_sha": 1},

@@ -14,7 +14,7 @@ import {
   PanelLeftClose,
 } from "lucide-react";
 
-export type WorkspacePage = "overview" | "architecture";
+export type WorkspacePage = "overview" | "architecture" | "assistant";
 
 interface SidebarProps {
   collapsed: boolean;
@@ -79,7 +79,9 @@ export default function Sidebar({
             const isActive =
               (item.label === "Overview" && activePage === "overview") ||
               (item.label === "Architecture" &&
-                activePage === "architecture");
+                activePage === "architecture") ||
+              (item.label === "AI Assistant" &&
+                activePage === "assistant");
 
             return (
               <button
@@ -95,6 +97,10 @@ export default function Sidebar({
 
                   if (item.label === "Architecture") {
                     onNavigate("architecture");
+                  }
+
+                  if (item.label === "AI Assistant") {
+                    onNavigate("assistant");
                   }
                 }}
               >

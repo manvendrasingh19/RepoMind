@@ -21,6 +21,8 @@ class IndexingSnapshotModel(BaseModel):
 
     repository_id: PyObjectId
     requested_by: PyObjectId
+    job_id: PyObjectId | None = None
+    attempt_id: str | None = None
 
     commit_sha: str
 

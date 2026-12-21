@@ -197,6 +197,24 @@ async def initialize_indexes(database: AsyncDatabase) -> None:
             ),
         ],
 
+        "embedding_indexes": [
+            IndexModel(
+                [
+                    ("repository_id", ASCENDING),
+                    ("scan_id", ASCENDING),
+                ],
+                unique=True,
+                name="idx_embedding_indexes_repository_scan_unique",
+            ),
+            IndexModel(
+                [
+                    ("status", ASCENDING),
+                    ("updated_at", DESCENDING),
+                ],
+                name="idx_embedding_indexes_status_updated",
+            ),
+        ],
+
         "indexing_jobs": [
             IndexModel(
                 [("repository_id", ASCENDING), ("created_at", DESCENDING)],

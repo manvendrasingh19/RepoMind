@@ -12,6 +12,10 @@ const ArchitecturePage = lazy(
   () => import("../pages/ArchitecturePage"),
 );
 
+const AssistantPage = lazy(
+  () => import("../pages/AssistantPage"),
+);
+
 interface DashboardLayoutProps {
   children: React.ReactNode;
   user: CurrentUser;
@@ -49,7 +53,11 @@ export default function DashboardLayout({
         <Topbar
           user={user}
           pageTitle={
-            activePage === "architecture" ? "Architecture" : "Overview"
+            activePage === "architecture"
+              ? "Architecture"
+              : activePage === "assistant"
+                ? "AI Assistant"
+                : "Overview"
           }
           onConnectRepository={openConnectModal}
           onLogout={onLogout}
@@ -65,6 +73,16 @@ export default function DashboardLayout({
               }
             >
               <ArchitecturePage />
+            </Suspense>
+          ) : activePage === "assistant" ? (
+            <Suspense
+              fallback={
+                <div className="architecture-page-state">
+                  Loading RepoMind Assistant...
+                </div>
+              }
+            >
+              <AssistantPage />
             </Suspense>
           ) : (
             children

@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 
 from bson import ObjectId
-from pymongo import ASCENDING
+from pymongo import ASCENDING, DESCENDING
 from pymongo.asynchronous.database import AsyncDatabase
 
 from app.models.message import MessageModel
@@ -120,6 +120,38 @@ class MessageRepository:
         return [
             MessageModel.model_validate(document)
             for document in documents
+        ]
+
+    async def list_recent_by_conversation(
+        self,
+        conversation_id: ObjectId,
+        user_id: ObjectId,
+        limit: int = 12,
+    ) -> list[MessageModel]:
+        """Retrieve the latest messages in chronological order."""
+
+        if not 1 <= limit <= 50:
+            raise ValueError("limit must be between 1 and 50.")
+
+        conversation = await self._get_owned_conversation(
+            conversation_id,
+            user_id,
+        )
+
+        if conversation is None:
+            return []
+
+        cursor = (
+            self.collection.find({"conversation_id": conversation_id})
+            .sort("created_at", DESCENDING)
+            .limit(limit)
+        )
+
+        documents = await cursor.to_list(length=limit)
+
+        return [
+            MessageModel.model_validate(document)
+            for document in reversed(documents)
         ]
 
     async def delete(
